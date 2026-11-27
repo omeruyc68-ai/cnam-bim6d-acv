@@ -1,14 +1,16 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useCallback } from "react";
 import {
   AcvParameters,
   FdesItem,
   ForfaitLot,
   Re2020Threshold,
   RevitElement,
+  SyncLog,
   computeAcv,
 } from "@/lib/acv-engine";
+import { supabase } from "@/lib/supabase";
 import { CnamHeader, TabKey } from "./CnamHeader";
 import { ExecutiveDashboard } from "./ExecutiveDashboard";
 import { AcvEngineTable } from "./AcvEngineTable";
@@ -21,18 +23,59 @@ interface DashboardClientProps {
   forfaits: ForfaitLot[];
   fdesList: FdesItem[];
   elements: RevitElement[];
+  syncLogs: SyncLog[];
 }
 
 export function DashboardClient({
-  params,
+  params: initialParams,
   thresholds,
   forfaits,
   fdesList,
-  elements,
+  elements: initialElements,
+  syncLogs: initialLogs,
 }: DashboardClientProps) {
   const [activeTab, setActiveTab] = useState<TabKey>("dashboard");
-  const [palier, setPalier] = useState<string>(params.palier_cible || "2022-2024");
-  const [inclureForfaits, setInclureForfaits] = useState<boolean>(params.inclure_forfaits);
+  const [params, setParams] = useState<AcvParameters>(initialParams);
+  const [elements, setElements] = useState<RevitElement[]>(initialElements);
+  const [syncLogs, setSyncLogs] = useState<SyncLog[]>(initialLogs);
+  const [palier, setPalier] = useState<string>(initialParams.palier_cible || "2022-2024");
+  const [inclureForfaits, setInclureForfaits] = useState<boolean>(
+    initialParams.inclure_forfaits
+  );
+
+  const handleRefreshData = useCallback(async () => {
+    const [elRes, logRes, paramRes] = await Promise.all([
+      supabase.from("revit_elements").select("*").order("element_id"),
+      supabase
+        .from("sync_logs")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(10),
+      supabase.from("acv_parameters").select("*").eq("id", 1).single(),
+    ]);
+    if (elRes.data) setElements(elRes.data);
+    if (logRes.data) setSyncLogs(logRes.data);
+    if (paramRes.data) setParams(paramRes.data);
+  }, []);
+
+  const handlePalierChange = async (newPalier: string) => {
+    setPalier(newPalier);
+    await fetch("/api/parameters", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ palier_cible: newPalier }),
+    });
+  };
+
+  const handleToggleForfaits = async () => {
+    const next = !inclureForfaits;
+    setInclureForfaits(next);
+    await fetch("/api/parameters", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ inclure_forfaits: next }),
+    });
+  };
 
   const summary = useMemo(
     () =>
@@ -58,9 +101,9 @@ export function DashboardClient({
         activeTab={activeTab}
         onTabChange={setActiveTab}
         palier={palier}
-        onPalierChange={setPalier}
+        onPalierChange={handlePalierChange}
         inclureForfaits={inclureForfaits}
-        onToggleForfaits={() => setInclureForfaits((v) => !v)}
+        onToggleForfaits={handleToggleForfaits}
         totalElements={elements.length}
         anomaliesCount={anomaliesCount}
       />
@@ -76,7 +119,17 @@ export function DashboardClient({
         )}
         {activeTab === "engine" && <AcvEngineTable rows={summary.rows} />}
         {activeTab === "fdes" && <FdesCatalog fdesList={fdesList} />}
-        {activeTab === "interop" && <RevitInteropView summary={summary} />}
+        {activeTab === "interop" && (
+          <RevitInteropView
+            summary={summary}
+            params={params}
+            thresholds={thresholds}
+            forfaits={forfaits}
+            fdesList={fdesList}
+            syncLogs={syncLogs}
+            onRefreshData={handleRefreshData}
+          />
+        )}
       </main>
 
       <footer className="bg-white border-t border-slate-200 py-4 mt-8">
@@ -89,7 +142,7 @@ export function DashboardClient({
             <span>· Réalisé par {params.author}</span>
           </div>
           <div>
-            Données persistées sur Supabase (eu-west-3) · Conforme méthodologie RE2020
+            Interopérabilité Revit ↔ Excel ↔ Supabase · Conforme méthodologie RE2020
           </div>
         </div>
       </footer>

@@ -50,6 +50,16 @@ export interface RevitElement {
   nombre: number;
 }
 
+export interface SyncLog {
+  id: number;
+  source: string;
+  filename: string | null;
+  total_elements: number;
+  anomalies_count: number;
+  details: string | null;
+  created_at: string;
+}
+
 export type QaStatus = "OK" | "ID INIES MANQUANT" | "FDES INTROUVABLE";
 
 export interface CalculatedElement extends RevitElement {

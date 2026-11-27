@@ -7,16 +7,22 @@ import {
   ForfaitLot,
   Re2020Threshold,
   RevitElement,
+  SyncLog,
 } from "@/lib/acv-engine";
 
 async function DashboardLoader() {
-  const [paramsRes, thresholdsRes, forfaitsRes, fdesRes, elementsRes] =
+  const [paramsRes, thresholdsRes, forfaitsRes, fdesRes, elementsRes, logsRes] =
     await Promise.all([
       supabase.from("acv_parameters").select("*").eq("id", 1).single(),
       supabase.from("re2020_thresholds").select("*").order("ordre"),
       supabase.from("forfaits_lots_techniques").select("*").order("ordre"),
       supabase.from("fdes_library").select("*").order("lot_re2020"),
       supabase.from("revit_elements").select("*").order("element_id"),
+      supabase
+        .from("sync_logs")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(10),
     ]);
 
   const params: AcvParameters = paramsRes.data ?? {
@@ -37,6 +43,7 @@ async function DashboardLoader() {
   const forfaits: ForfaitLot[] = forfaitsRes.data ?? [];
   const fdesList: FdesItem[] = fdesRes.data ?? [];
   const elements: RevitElement[] = elementsRes.data ?? [];
+  const syncLogs: SyncLog[] = logsRes.data ?? [];
 
   return (
     <DashboardClient
@@ -45,6 +52,7 @@ async function DashboardLoader() {
       forfaits={forfaits}
       fdesList={fdesList}
       elements={elements}
+      syncLogs={syncLogs}
     />
   );
 }
